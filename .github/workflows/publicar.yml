@@ -1,0 +1,60 @@
+name: Publicar post do dia
+
+on:
+  # Gatilho principal: a rotina das 10h grava um arquivo em gatilho/ e o push dispara a publicação na hora.
+  push:
+    branches: [main]
+    paths: ['gatilho/**']
+  # Reserva: o agendamento do GitHub pode atrasar horas, mas garante que o post saia no mesmo dia.
+  schedule:
+    # 10h03 a 11h33 em São Paulo (13:03 a 14:33 UTC). O GitHub pode atrasar o agendamento,
+    # então há várias tentativas: a primeira que rodar publica, as outras veem no registro que o post já saiu.
+    - cron: '3 13 * * *'
+    - cron: '33 13 * * *'
+    - cron: '3 14 * * *'
+    - cron: '33 14 * * *'
+  workflow_dispatch:
+    inputs:
+      data:
+        description: 'Data a publicar (AAAA-MM-DD). Vazio = hoje.'
+        required: false
+      modo:
+        description: 'verificar (testa as chaves), ensaio (monta o carrossel sem postar) ou publicar'
+        required: false
+        default: 'verificar'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publicar
+  cancel-in-progress: false
+
+jobs:
+  publicar:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main   # sempre a versão mais recente do registro, para nunca publicar em dobro
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Publicar
+        env:
+          DATA: ${{ inputs.data }}
+          MODO: ${{ inputs.modo }}
+          IG_USER_ID: ${{ secrets.IG_USER_ID }}
+          IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+          GRAPH_VERSION: ${{ vars.GRAPH_VERSION }}
+        run: node scripts/publicar.mjs
+      - name: Registrar publicação
+        if: always()
+        run: |
+          if [ -n "$(git status --porcelain publicados.json)" ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898+github-actions[bot]@users.noreply.github.com"
+            git add publicados.json
+            git commit -m "Registro de publicação $(date -u +%F)"
+            git push
+          fi

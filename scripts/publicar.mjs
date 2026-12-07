@@ -79,7 +79,8 @@ async function desativarComentarios() {
           return j.is_comment_enabled;
         };
         erro = null;
-        if (await ver() === false) { console.log(`Comentários desativados: ${slug}`); break; }
+        // No post do dia o comando vai sempre; nos antigos, só se estiverem abertos.
+        if (slug !== post?.slug && await ver() === false) { console.log(`Comentários desativados: ${slug}`); break; }
         const j = await (await fetch(url, { method: 'POST', body: new URLSearchParams({ comment_enabled: 'false', access_token: token }) })).json();
         if (j.error) throw new Error(j.error.message);
         if (await ver() === false) { console.log(`Comentários desativados agora: ${slug}`); break; }

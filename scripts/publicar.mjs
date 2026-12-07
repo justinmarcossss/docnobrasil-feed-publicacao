@@ -107,19 +107,24 @@ async function instagram() {
   if (registro[post.slug].instagram) return console.log('Instagram: já publicado, pulando.');
   if (!id || !token) return console.log(`Instagram (simulação): ${post.imagens.length} imagens + legenda de ${post.legenda.length} caracteres.`);
   const form = o => ({ method: 'POST', body: new URLSearchParams({ ...o, access_token: token }) });
-  const filhos = [];
-  for (const url of post.imagens) {
-    const { body } = await req(`${GRAPH}/${id}/media`, form({ image_url: url, is_carousel_item: 'true' }));
-    filhos.push(body.id);
+  let carrossel;
+  if (post.imagens.length === 1) { // imagem única (anúncios no feed)
+    ({ body: carrossel } = await req(`${GRAPH}/${id}/media`, form({ image_url: post.imagens[0], caption: post.legenda })));
+  } else {
+    const filhos = [];
+    for (const url of post.imagens) {
+      const { body } = await req(`${GRAPH}/${id}/media`, form({ image_url: url, is_carousel_item: 'true' }));
+      filhos.push(body.id);
+    }
+    ({ body: carrossel } = await req(`${GRAPH}/${id}/media`, form({ media_type: 'CAROUSEL', children: filhos.join(','), caption: post.legenda })));
   }
-  const { body: carrossel } = await req(`${GRAPH}/${id}/media`, form({ media_type: 'CAROUSEL', children: filhos.join(','), caption: post.legenda }));
   for (let i = 0; i < 20; i++) {
     const { body } = await req(`${GRAPH}/${carrossel.id}?fields=status_code&access_token=${token}`);
     if (body.status_code === 'FINISHED') break;
-    if (body.status_code === 'ERROR') throw new Error('Instagram recusou o carrossel (status ERROR).');
+    if (body.status_code === 'ERROR') throw new Error('Instagram recusou o post (status ERROR).');
     await sleep(5000);
   }
-  if (process.env.MODO === 'ensaio') return console.log(`Instagram (ensaio): carrossel ${carrossel.id} montado e aceito pela Meta, NÃO publicado.`);
+  if (process.env.MODO === 'ensaio') return console.log(`Instagram (ensaio): post ${carrossel.id} montado e aceito pela Meta, NÃO publicado.`);
   // A Meta às vezes ainda está processando o carrossel ("Media ID is not available" / "aguarde um momento"):
   // espera e tenta de novo, até 6 vezes (cerca de 3 minutos).
   let pub;

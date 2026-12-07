@@ -53,10 +53,44 @@ const agenda = JSON.parse(fs.readFileSync(AGENDA, 'utf8'));
 const registro = fs.existsSync(REGISTRO) ? JSON.parse(fs.readFileSync(REGISTRO, 'utf8')) : {};
 const post = agenda.find(p => p.data === hoje);
 
-if (!post) { console.log(`Nenhum post agendado para ${hoje}.`); process.exit(0); }
+if (!post) {
+  console.log(`Nenhum post agendado para ${hoje}.`);
+  process.exit(await desativarComentarios() ? 0 : 1);
+}
 console.log(`Post de ${hoje}: ${post.titulo}`);
 const antes = JSON.stringify(registro);
 registro[post.slug] ||= {};
+
+// ---------- Comentários: SEMPRE desativados nos posts do Documento no Brasil ----------
+// Confere todos os posts do registro a cada execução e fecha os que estiverem abertos.
+async function desativarComentarios() {
+  const token = process.env.IG_ACCESS_TOKEN;
+  if (!token || process.env.MODO === 'ensaio') return true;
+  let ok = true;
+  for (const [slug, r] of Object.entries(registro)) {
+    if (!r.instagram?.id) continue;
+    const url = `${GRAPH}/${r.instagram.id}`;
+    let erro;
+    for (let t = 1; t <= 4; t++) {
+      try {
+        const ver = async () => {
+          const j = await (await fetch(`${url}?fields=is_comment_enabled&access_token=${token}`)).json();
+          if (j.error) throw new Error(j.error.message);
+          return j.is_comment_enabled;
+        };
+        erro = null;
+        if (await ver() === false) { console.log(`Comentários desativados: ${slug}`); break; }
+        const j = await (await fetch(url, { method: 'POST', body: new URLSearchParams({ comment_enabled: 'false', access_token: token }) })).json();
+        if (j.error) throw new Error(j.error.message);
+        if (await ver() === false) { console.log(`Comentários desativados agora: ${slug}`); break; }
+        erro = 'a Meta ainda mostra os comentários abertos';
+      } catch (e) { erro = e.message; }
+      if (t < 4) await new Promise(f => setTimeout(f, 5000));
+    }
+    if (erro) { ok = false; console.error(`Comentários: ERRO em ${slug}: ${erro}`); }
+  }
+  return ok;
+}
 
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function req(url, opts = {}) {
@@ -137,4 +171,5 @@ for (const [rede, fn] of [['Instagram', instagram]]) {
 }
 for (const k in registro) if (!Object.keys(registro[k]).length) delete registro[k];
 if (JSON.stringify(registro) !== antes) fs.writeFileSync(REGISTRO, JSON.stringify(registro, null, 2));
+if (!await desativarComentarios()) falhou = true;
 process.exit(falhou ? 1 : 0);

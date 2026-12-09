@@ -47,6 +47,29 @@ if (process.env.MODO === 'verificar') {
   process.exit(0);
 }
 
+// Modo listar: mostra os posts recentes do perfil (id, link, data e início da legenda).
+if (process.env.MODO === 'listar') {
+  const { IG_USER_ID: id, IG_ACCESS_TOKEN: token } = process.env;
+  const j = await (await fetch(`${GRAPH}/${id}/media?fields=id,permalink,timestamp,caption,comments_count,like_count&limit=40&access_token=${token}`)).json();
+  if (j.error) { console.error('Instagram: ERRO', j.error.message); process.exit(1); }
+  for (const m of j.data) console.log(`${m.id} | ${m.permalink} | ${m.timestamp} | ${(m.caption || '').replace(/\s+/g, ' ').slice(0, 90)}`);
+  process.exit(0);
+}
+// Modo apagar: apaga UM post do perfil. O id (ou o link do post) vem na entrada "data".
+if (process.env.MODO === 'apagar') {
+  const { IG_USER_ID: id, IG_ACCESS_TOKEN: token } = process.env;
+  const alvo = (process.env.DATA || '').trim();
+  if (!alvo) { console.error('Informe o id ou o link do post na entrada data.'); process.exit(1); }
+  const j = await (await fetch(`${GRAPH}/${id}/media?fields=id,permalink,caption&limit=100&access_token=${token}`)).json();
+  const m = (j.data || []).find(x => x.id === alvo || x.permalink.includes(alvo));
+  if (!m) { console.error(`Post ${alvo} não encontrado entre os 100 mais recentes.`); process.exit(1); }
+  console.log(`Apagando ${m.id} ${m.permalink}: ${(m.caption || '').slice(0, 80)}`);
+  const r = await (await fetch(`${GRAPH}/${m.id}?access_token=${token}`, { method: 'DELETE' })).json();
+  if (r.error) { console.error('Instagram: ERRO ao apagar:', r.error.message); process.exit(1); }
+  console.log('Apagado.', JSON.stringify(r));
+  process.exit(0);
+}
+
 const hoje = process.env.DATA ||
   new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Sao_Paulo' }).format(new Date());
 const agenda = JSON.parse(fs.readFileSync(AGENDA, 'utf8'));
@@ -88,6 +111,7 @@ async function desativarComentarios() {
       } catch (e) { erro = e.message; }
       if (t < 4) await new Promise(f => setTimeout(f, 5000));
     }
+    if (erro && /does not exist|Unsupported get request|cannot be loaded|nonexisting/i.test(erro)) { console.log(`Comentários: ${slug} não existe mais no perfil (apagado), ignorado.`); continue; }
     if (erro) { ok = false; console.error(`Comentários: ERRO em ${slug}: ${erro}`); }
   }
   return ok;
